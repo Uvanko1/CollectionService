@@ -1,0 +1,57 @@
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    ports:
+      - "5434:5432"
+
+    volumes:
+      - collection_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    ports:
+      - "${COLLECTION_SERVICE_PORT}:8080"
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+
+      ConnectionStrings__CollectionDatabase: "Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+
+      CatalogService__BaseUrl: ${CATALOG_SERVICE_BASE_URL}
+      CatalogService__ResolveCatalogObjectsEndpoint: ${CATALOG_SERVICE_RESOLVE_ENDPOINT}
+      CatalogService__ServiceToken: ${CATALOG_SERVICE_TOKEN}
+
+      UserService__BaseUrl: ${USER_SERVICE_BASE_URL}
+      UserService__IntrospectEndpoint: ${USER_SERVICE_INTROSPECT_ENDPOINT}
+      UserService__AccessCheckEndpoint: ${USER_SERVICE_ACCESS_CHECK_ENDPOINT}
+
+      InternalService__ServiceToken: ${INTERNAL_SERVICE_TOKEN}
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  collection_data:

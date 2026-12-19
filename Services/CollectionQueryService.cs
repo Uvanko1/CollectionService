@@ -82,10 +82,14 @@ public class CollectionQueryService
     )
     {
         var collection = await _collectionStore.GetCollectionByIdAsync(collectionId);
+
         if (collection == null)
         {
-            throw new KeyNotFoundException($"Коллекция с ID {collectionId} не найдена");
+            throw new KeyNotFoundException(
+                $"Коллекция с ID {collectionId} не найдена"
+            );
         }
+
         var request = new UserAccessCheckRequestDto
         {
             AccessToken = accessToken,
@@ -99,34 +103,42 @@ public class CollectionQueryService
                 }
             }
         };
+
         var accessResponse = await _userAccessClient.CheckUserAccessAsync(request);
+
         if (accessResponse.Items.Count != 1)
         {
             throw new InvalidOperationException(
                 "Количество результатов проверки доступа не совпадает с количеством запросов"
             );
         }
+
         var accessResult = accessResponse.Items[0];
+
         if (!accessResult.Allowed)
         {
             throw new UnauthorizedAccessException(
                 $"Доступ к коллекции с ID {collectionId} запрещен"
             );
         }
+
         var collectionItems = await _collectionStore
             .GetCollectionItemsByCollectionIdAsync(collectionId);
 
-        Console.WriteLine($"Collection ID: {collectionId}");
-        Console.WriteLine($"Collection items count: {collectionItems.Count}");
-
-        foreach (var item in collectionItems)
+        if (collectionItems.Count == 0)
         {
-            Console.WriteLine($"Item ID: {item.Id}, Object ID: {item.ObjectId}");
+            return new CollectionDto
+            {
+                Id = collection.Id,
+                Name = collection.Name,
+                Items = new List<ResolvedCatalogObjectDto>()
+            };
         }
 
         var objectIds = collectionItems
             .Select(i => i.ObjectId)
             .ToList();
+
         var catalogRequest = new ResolveCatalogObjectsRequestDto
         {
             ObjectIds = objectIds
@@ -134,15 +146,51 @@ public class CollectionQueryService
 
         var catalogResponse = await _catalogServiceClient
             .ResolveCatalogObjectsAsync(catalogRequest);
+
         var catalogObjectsById = catalogResponse.Items
             .ToDictionary(x => x.Id);
+
+        var ratingSummaries = await _collectionStore
+            .RatingSummariesAsync(objectIds);
+        
+        var ratingsByObjectId = ratingSummaries
+            .ToDictionary(x => x.ObjectId);
+
         return new CollectionDto
         {
             Id = collection.Id,
             Name = collection.Name,
             Items = collectionItems
                 .Where(i => catalogObjectsById.ContainsKey(i.ObjectId))
-                .Select(i => catalogObjectsById[i.ObjectId])
+                .Select(i =>
+                {
+                    var catalogObject = catalogObjectsById[i.ObjectId];
+
+                    var ratingSummary = ratingsByObjectId.TryGetValue(
+                        i.ObjectId,
+                        out var rating
+                    )
+                        ? new RatingDto
+                        {
+                            Average = rating.Average,
+                            Count = rating.Count
+                        }
+                        : new RatingDto
+                        {
+                            Average = null,
+                            Count = 0
+                        };
+
+                    return new ResolvedCatalogObjectDto
+                    {
+                        Id = catalogObject.Id,
+                        Title = catalogObject.Title,
+                        CategoryId = catalogObject.CategoryId,
+                        ImageUrl = catalogObject.ImageUrl,
+                        Capabilities = catalogObject.Capabilities,
+                        RatingSummary = ratingSummary
+                    };
+                })
                 .ToList()
         };
     }
@@ -272,44 +320,234 @@ public class CollectionQueryService
         {
             Id = updatedCollection.Id,
             Name = updatedCollection.Name,
-            Items = new List<CatalogObjectDto>()
+            Items = new List<ResolvedCatalogObjectDto>()
         };
     }
 
     public async Task DeleteCollectionAsync(int collectionId, Guid ownerId)
     {
         var collection = await _collectionStore.GetCollectionByIdAsync(collectionId);
+
         if (collection == null)
         {
-            throw new KeyNotFoundException($"Коллекция с ID {collectionId} не найдена");
+            throw new KeyNotFoundException(
+                $"Коллекция с ID {collectionId} не найдена"
+            );
         }
+
         if (collection.OwnerId != ownerId)
         {
             throw new UnauthorizedAccessException(
                 "Удалять коллекцию может только владелец"
             );
         }
+
+        var collectionItems = await _collectionStore
+            .GetCollectionItemsByCollectionIdAsync(collectionId);
+
+        var objectIds = collectionItems
+            .Select(item => item.ObjectId)
+            .Distinct()
+            .ToList();
+
         await _collectionStore.DeleteCollectionAsync(collection);
+
+        foreach (var objectId in objectIds)
+        {
+            var hasObject = await _collectionStore.UserHasObjectInCollectionsAsync(
+                ownerId,
+                objectId
+            );
+
+            if (!hasObject)
+            {
+                await _collectionStore.DeleteObjectStatusAsync(
+                    ownerId,
+                    objectId
+                );
+            }
+        }
     }
 
-    public async Task DeleteCollectionItemAsync(int collectionId, int itemId, Guid ownerId)
+    public async Task DeleteCollectionItemAsync(
+        int collectionId,
+        int itemId,
+        Guid ownerId)
     {
         var collection = await _collectionStore.GetCollectionByIdAsync(collectionId);
+
         if (collection == null)
         {
-            throw new KeyNotFoundException($"Коллекция с ID {collectionId} не найдена");
+            throw new KeyNotFoundException(
+                $"Коллекция с ID {collectionId} не найдена"
+            );
         }
+
         if (collection.OwnerId != ownerId)
         {
             throw new UnauthorizedAccessException(
                 "Удалять объекты из коллекции может только владелец"
             );
         }
-        var collectionItem = await _collectionStore.GetCollectionItemByIdAsync(collectionId, itemId);
+
+        var collectionItem = await _collectionStore.GetCollectionItemByIdAsync(
+            collectionId,
+            itemId
+        );
+
         if (collectionItem == null)
         {
-            throw new KeyNotFoundException($"Элемент с ID {itemId} не найден в коллекции");
+            throw new KeyNotFoundException(
+                $"Элемент с ID {itemId} не найден в коллекции"
+            );
         }
+
+        var objectId = collectionItem.ObjectId;
+
         await _collectionStore.DeleteCollectionItemAsync(collectionItem);
+
+        var hasObjectInOtherCollections =
+            await _collectionStore.UserHasObjectInCollectionsAsync(
+                ownerId,
+                objectId
+            );
+
+        if (!hasObjectInOtherCollections)
+        {
+            await _collectionStore.DeleteObjectStatusAsync(
+                ownerId,
+                objectId
+            );
+        }
+    }
+    public async Task<UserObjectInteractionDto> GetObjectInteractionAsync(
+        Guid userId,
+        int objectId)
+    {
+        var interaction = await _collectionStore.GetObjectInteractionAsync(
+            userId,
+            objectId
+        );
+
+        return new UserObjectInteractionDto
+        {
+            ObjectId = objectId,
+            Status = interaction?.Status,
+            Rating = interaction?.Rating
+        };
+    }
+    public async Task<ObjectInteraction> UpdateObjectStatusAsync(
+        Guid userId,
+        int objectId,
+        string status)
+    {
+        var hasObject = await _collectionStore.UserHasObjectInCollectionsAsync(
+            userId,
+            objectId
+        );
+
+        if (!hasObject)
+        {
+            throw new InvalidOperationException(
+                "Объект должен находиться хотя бы в одной вашей коллекции"
+            );
+        }
+
+        var catalogResponse = await _catalogServiceClient.ResolveCatalogObjectsAsync(
+            new ResolveCatalogObjectsRequestDto
+            {
+                ObjectIds = new List<int> { objectId }
+            }
+        );
+
+        var catalogObject = catalogResponse.Items.FirstOrDefault();
+
+        if (catalogObject == null)
+        {
+            throw new KeyNotFoundException(
+                $"Объект с ID {objectId} не найден в каталоге"
+            );
+        }
+
+        if (!catalogObject.Capabilities.SupportsStatus)
+        {
+            throw new InvalidOperationException(
+                "Для категории этого объекта статусы не поддерживаются"
+            );
+        }
+
+        var isAllowed = catalogObject.Capabilities.AllowedStatuses
+            .Contains(status, StringComparer.OrdinalIgnoreCase);
+
+        if (!isAllowed)
+        {
+            throw new InvalidOperationException(
+                $"Статус '{status}' недопустим для этого объекта"
+            );
+        }
+
+        return await _collectionStore.SaveObjectStatusAsync(
+            userId,
+            objectId,
+            status
+        );
+    }
+
+    public async Task DeleteObjectStatusAsync(Guid userId, int objectId)
+    {
+        var hasObject = await _collectionStore.UserHasObjectInCollectionsAsync(
+            userId,
+            objectId
+        );
+
+        if (!hasObject)
+        {
+            throw new InvalidOperationException(
+                "Объект должен находиться хотя бы в одной вашей коллекции"
+            );
+        }
+
+        await _collectionStore.DeleteObjectStatusAsync(userId, objectId);
+    }
+
+    public async Task<ObjectInteraction> UpdateObjectRatingAsync(
+        Guid userId,
+        int objectId,
+        int rating)
+    {
+        if (rating < 0 || rating > 10)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(rating),
+                "Оценка должна быть от 0 до 10"
+            );
+        }
+
+        var catalogResponse = await _catalogServiceClient.ResolveCatalogObjectsAsync(
+            new ResolveCatalogObjectsRequestDto
+            {
+                ObjectIds = new List<int> { objectId }
+            }
+        );
+
+        var catalogObject = catalogResponse.Items.FirstOrDefault();
+
+        if (catalogObject == null)
+        {
+            throw new KeyNotFoundException(
+                $"Объект с ID {objectId} не найден в каталоге"
+            );
+        }
+
+        return await _collectionStore.SaveObjectRatingAsync(
+            userId,
+            objectId,
+            rating
+        );
+    }
+
+    public async Task DeleteObjectRatingAsync(Guid userId, int objectId)
+    {
+        await _collectionStore.DeleteObjectRatingAsync(userId, objectId);
     }
 }

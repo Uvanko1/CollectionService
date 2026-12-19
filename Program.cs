@@ -38,8 +38,8 @@ builder.Services.Configure<CatalogServiceOptions>(
 );
 
 builder.Services.AddHttpClient<ICatalogServiceClient, CatalogServiceClient>();
-builder.Services.AddScoped<IUserServiceClient, TestUserServiceClient>();
-builder.Services.AddScoped<IUserAccessClient, TestUserAccessClient>();
+builder.Services.AddScoped<IUserServiceClient, UserServiceClient>();
+builder.Services.AddScoped<IUserAccessClient, UserAccessClient>();
 builder.Services.AddScoped<CollectionStore>();
 builder.Services.AddScoped<CollectionQueryService>();
 

@@ -209,4 +209,148 @@ public class CollectionsController : ControllerBase
         await _collectionQueryService.DeleteCollectionItemAsync(id, item_id, ownerId.Value);
         return NoContent();
     }
+
+    [Route("/users/me/objects/{object_id}")]
+    [HttpGet]
+    public async Task<IActionResult> GetObjectInteraction(
+        [FromRoute] int object_id)
+    {
+        var userId = await GetAuthorizedUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized(
+                ErrorResponseFactory.Create(
+                    "UNAUTHORIZED",
+                    "Недействительный токен пользователя",
+                    HttpContext.TraceIdentifier
+                )
+            );
+        }
+
+        var response = await _collectionQueryService.GetObjectInteractionAsync(
+            userId.Value,
+            object_id
+        );
+
+        return Ok(response);
+    }
+
+    [Route("/users/me/objects/{object_id}/status")]
+    [HttpPut]
+    public async Task<IActionResult> UpdateObjectStatus(
+        [FromRoute] int object_id,
+        [FromBody] UpdateObjectStatusDto request)
+    {
+        var userId = await GetAuthorizedUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized(
+                ErrorResponseFactory.Create(
+                    "UNAUTHORIZED",
+                    "Недействительный токен пользователя",
+                    HttpContext.TraceIdentifier
+                )
+            );
+        }
+
+        await _collectionQueryService.UpdateObjectStatusAsync(
+            userId.Value,
+            object_id,
+            request.Status
+        );
+
+        var response = await _collectionQueryService.GetObjectInteractionAsync(
+            userId.Value,
+            object_id
+        );
+
+        return Ok(response);
+    }
+
+    [Route("/users/me/objects/{object_id}/status")]
+    [HttpDelete]
+    public async Task<IActionResult> DeleteObjectStatus(
+        [FromRoute] int object_id)
+    {
+        var userId = await GetAuthorizedUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized(
+                ErrorResponseFactory.Create(
+                    "UNAUTHORIZED",
+                    "Недействительный токен пользователя",
+                    HttpContext.TraceIdentifier
+                )
+            );
+        }
+
+        await _collectionQueryService.DeleteObjectStatusAsync(
+            userId.Value,
+            object_id
+        );
+
+        return NoContent();
+    }
+
+    [Route("/users/me/objects/{object_id}/rating")]
+    [HttpPut]
+    public async Task<IActionResult> UpdateObjectRating(
+        [FromRoute] int object_id,
+        [FromBody] UpdateObjectRatingDto request)
+    {
+        var userId = await GetAuthorizedUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized(
+                ErrorResponseFactory.Create(
+                    "UNAUTHORIZED",
+                    "Недействительный токен пользователя",
+                    HttpContext.TraceIdentifier
+                )
+            );
+        }
+
+        await _collectionQueryService.UpdateObjectRatingAsync(
+            userId.Value,
+            object_id,
+            request.Rating
+        );
+
+        var response = await _collectionQueryService.GetObjectInteractionAsync(
+            userId.Value,
+            object_id
+        );
+
+        return Ok(response);
+    }
+
+    [Route("/users/me/objects/{object_id}/rating")]
+    [HttpDelete]
+    public async Task<IActionResult> DeleteObjectRating(
+        [FromRoute] int object_id)
+    {
+        var userId = await GetAuthorizedUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized(
+                ErrorResponseFactory.Create(
+                    "UNAUTHORIZED",
+                    "Недействительный токен пользователя",
+                    HttpContext.TraceIdentifier
+                )
+            );
+        }
+
+        await _collectionQueryService.DeleteObjectRatingAsync(
+            userId.Value,
+            object_id
+        );
+
+        return NoContent();
+    }
 }

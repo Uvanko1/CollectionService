@@ -2,5 +2,5 @@ namespace CollectionService.DTOs;
 
 public class ResolveCatalogObjectsResponseDto
 {
-    public List<CatalogObjectDto> Items { get; set; } = new();
+    public List<ResolvedCatalogObjectDto> Items { get; set; } = new();
 }

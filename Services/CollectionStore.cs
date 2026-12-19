@@ -98,4 +98,171 @@ public class CollectionStore
                 x.ObjectId == objectId
             );
     }
+
+    public async Task<List<ObjectInteraction>> GetObjectInteractionsAsync(
+        Guid userId,
+        List<int> objectIds)
+    {
+        return await _collectionDbContext.ObjectInteractions
+            .Where(x => objectIds.Contains(x.ObjectId) && x.UserId == userId)
+            .ToListAsync();
+    }
+
+    public async Task<ObjectInteraction> SaveObjectInteractionAsync(
+        ObjectInteraction interaction)
+    {
+        var existObject = await GetObjectInteractionsAsync(
+            interaction.UserId,
+            [interaction.ObjectId]
+        );
+        if (existObject.FirstOrDefault() == null)
+        {
+            _collectionDbContext.ObjectInteractions.Add(interaction);
+            await _collectionDbContext.SaveChangesAsync();
+            return interaction;
+        }
+        else
+        {
+            var response = existObject.First();
+            response.Status = interaction.Status;
+            response.Rating = interaction.Rating;
+            await _collectionDbContext.SaveChangesAsync();
+            return response;
+        }
+    }
+
+    public async Task<ObjectInteraction?> GetObjectInteractionAsync(
+        Guid userId,
+        int objectId)
+    {
+        return await _collectionDbContext.ObjectInteractions
+            .FirstOrDefaultAsync(x =>
+                x.UserId == userId &&
+                x.ObjectId == objectId
+            );
+    }
+
+    public async Task<bool> UserHasObjectInCollectionsAsync(
+        Guid userId,
+        int objectId)
+    {
+        return await _collectionDbContext.CollectionItems
+            .AnyAsync(item =>
+                item.ObjectId == objectId &&
+                _collectionDbContext.Collections.Any(collection =>
+                    collection.Id == item.CollectionId &&
+                    collection.OwnerId == userId
+                )
+            );
+    }
+    public async Task<ObjectInteraction> SaveObjectStatusAsync(
+        Guid userId,
+        int objectId,
+        string status)
+    {
+        var interaction = await _collectionDbContext.ObjectInteractions
+            .FirstOrDefaultAsync(x =>
+                x.UserId == userId &&
+                x.ObjectId == objectId
+            );
+
+        if (interaction == null)
+        {
+            interaction = new ObjectInteraction
+            {
+                UserId = userId,
+                ObjectId = objectId,
+                Status = status
+            };
+
+            _collectionDbContext.ObjectInteractions.Add(interaction);
+        }
+        else
+        {
+            interaction.Status = status;
+        }
+
+        await _collectionDbContext.SaveChangesAsync();
+
+        return interaction;
+    }
+
+    public async Task<bool> DeleteObjectStatusAsync(Guid userId, int objectId)
+    {
+        var interaction = await _collectionDbContext.ObjectInteractions
+            .FirstOrDefaultAsync(x =>
+                x.UserId == userId &&
+                x.ObjectId == objectId
+            );
+
+        if (interaction == null || interaction.Status == null)
+        {
+            return false;
+        }
+
+        interaction.Status = null;
+
+        if (interaction.Rating == null)
+        {
+            _collectionDbContext.ObjectInteractions.Remove(interaction);
+        }
+
+        await _collectionDbContext.SaveChangesAsync();
+
+        return true;
+    }
+
+    public async Task<ObjectInteraction> SaveObjectRatingAsync(
+        Guid userId,
+        int objectId,
+        int rating)
+    {
+        var interaction = await _collectionDbContext.ObjectInteractions
+            .FirstOrDefaultAsync(x =>
+                x.UserId == userId &&
+                x.ObjectId == objectId
+            );
+
+        if (interaction == null)
+        {
+            interaction = new ObjectInteraction
+            {
+                UserId = userId,
+                ObjectId = objectId,
+                Rating = rating
+            };
+
+            _collectionDbContext.ObjectInteractions.Add(interaction);
+        }
+        else
+        {
+            interaction.Rating = rating;
+        }
+
+        await _collectionDbContext.SaveChangesAsync();
+
+        return interaction;
+    }
+    public async Task DeleteObjectRatingAsync(Guid userId, int objectId)
+    {
+        var interaction = await _collectionDbContext.ObjectInteractions
+            .FirstOrDefaultAsync(x =>
+                x.UserId == userId &&
+                x.ObjectId == objectId
+            );
+
+        if (interaction == null || interaction.Rating == null)
+        {
+            return;
+        }
+
+        interaction.Rating = null;
+
+        if (interaction.Status == null)
+        {
+            _collectionDbContext.ObjectInteractions.Remove(interaction);
+        }
+
+        await _collectionDbContext.SaveChangesAsync();
+    }
 }

@@ -1,14 +1,4 @@
 POST http://localhost:5112/collections
-Authorization: Bearer test-token
-Content-Type: application/json
-
-{
-  "name": "Любимые фильмы",
-  "description": "Фильмы, которые хочется пересматривать",
-  "visibility": "private"
-}
-
-POST http://localhost:5112/collections
 Authorization: Bearer owner-token
 Content-Type: application/json
 
@@ -38,20 +28,21 @@ Content-Type: application/json
   "visibility": "public"
 }
 
-PUT http://localhost:5112/collections/4?name=Любимые%20фильмы&description=Моя%20подборка&visibility=public
+PUT http://localhost:5112/collections/1?name=Любимые%20фильмы&description=Моя%20подборка&visibility=public
 Authorization: Bearer test-token
 
-PUT http://localhost:5112/collections/4?name=Любимые%20фильмы&description=Моя%20подборка&visibility=public
+PUT http://localhost:5112/collections/1?name=Любимые%20фильмы&description=Моя%20подборка&visibility=public
 Authorization: Bearer owner-token
 
-GET http://localhost:5112/collections/4
+GET http://localhost:5112/collections/3
+Authorization: Bearer owner-token
 
-POST http://localhost:5112/collections/4/items
+POST http://localhost:5112/collections/3/items
 Authorization: Bearer owner-token
 Content-Type: application/json
 
 {
-    "object_id": 3
+    "object_id": 12
 }
 
 
@@ -71,4 +62,34 @@ Authorization: Bearer stranger-token
 
 GET http://localhost:5112/users/11111111-1111-1111-1111-111111111111/collections
 
+
+### Получить личный статус и оценку
+GET http://localhost:5112/users/me/objects/12
+Authorization: Bearer owner-token
+
+### Установить статус
+PUT http://localhost:5112/users/me/objects/12/status
+Authorization: Bearer owner-token
+Content-Type: application/json
+
+{
+  "status": "Хочу посмотреть"
+}
+
+### Удалить статус
+DELETE http://localhost:5112/users/me/objects/12/status
+Authorization: Bearer owner-token
+
+### Установить оценку
+PUT http://localhost:5112/users/me/objects/12/rating
+Authorization: Bearer owner-token
+Content-Type: application/json
+
+{
+  "rating": 9
+}
+
+### Удалить оценку
+DELETE http://localhost:5112/users/me/objects/15/rating
+Authorization: Bearer owner-token
 ###

@@ -85,22 +85,60 @@ public class CollectionsController : ControllerBase
 
     [Route("/users/{id}/collections")]
     [HttpGet]
-    public async Task<IActionResult> GetUserCollections([FromRoute] Guid id)
+    public async Task<IActionResult> GetUserCollections(
+        [FromRoute] Guid id,
+        [FromQuery] int limit = 20,
+        [FromQuery] int? cursor = null)
     {
+        if (limit < 1 || limit > 100)
+        {
+            return BadRequest(
+                ErrorResponseFactory.Create(
+                    "INVALID_LIMIT",
+                    "Параметр limit должен быть от 1 до 100",
+                    HttpContext.TraceIdentifier
+                )
+            );
+        }
+
         var accessToken = GetAccessTokenFromHeader();
-        var collections = 
-            await _collectionQueryService.GetUserCollectionsAsync(id, accessToken);
+
+        var collections = await _collectionQueryService.GetUserCollectionsAsync(
+            id,
+            accessToken,
+            limit,
+            cursor
+        );
+
         return Ok(collections);
     }
     [Route("{id}")]
     [HttpGet]
-    public async Task<IActionResult> GetCollectionById([FromRoute] int id)
+    public async Task<IActionResult> GetCollectionById(
+        [FromRoute] int id,
+        [FromQuery] int limit = 20,
+        [FromQuery] int? cursor = null,
+        [FromQuery] string? q = null)
     {
+        if (limit < 1 || limit > 100)
+        {
+            return BadRequest(
+                ErrorResponseFactory.Create(
+                    "INVALID_LIMIT",
+                    "Параметр limit должен быть от 1 до 100",
+                    HttpContext.TraceIdentifier
+                )
+            );
+        }
+
         var accessToken = GetAccessTokenFromHeader();
 
         var collection = await _collectionQueryService.GetCollectionByIdAsync(
             id,
-            accessToken
+            accessToken,
+            limit,
+            cursor,
+            q
         );
 
         return Ok(collection);
@@ -140,15 +178,13 @@ public class CollectionsController : ControllerBase
     }
 
     [Route("{id}")]
-    [HttpPut]
+    [HttpPatch]
     public async Task<IActionResult> UpdateCollection(
         [FromRoute] int id,
-        [FromQuery] string? name,
-        [FromQuery] string? description,
-        [FromQuery] VisibleType? visibility
-    )
+        [FromBody] UpdateCollectionDto updateCollectionDto)
     {
         var ownerId = await GetAuthorizedUserIdAsync();
+
         if (!ownerId.HasValue)
         {
             return Unauthorized(
@@ -159,13 +195,13 @@ public class CollectionsController : ControllerBase
                 )
             );
         }
-        var updateCollectionDto = new UpdateCollectionDto
-        {
-            Name = name,
-            Description = description,
-            Visibility = visibility
-        };
-        var response = await _collectionQueryService.UpdateCollectionAsync(id, updateCollectionDto, ownerId.Value);
+
+        var response = await _collectionQueryService.UpdateCollectionAsync(
+            id,
+            updateCollectionDto,
+            ownerId.Value
+        );
+
         return Ok(response);
     }
 

@@ -20,11 +20,30 @@ public class CollectionStore
         return collection;
     }
 
-    public async Task<List<Collection>> GetUserCollectionsAsync(Guid ownerId)
+    public async Task<List<CollectionPreviewDto>> GetUserCollectionsBatchAsync(
+        Guid ownerId,
+        int? cursor,
+        int batchSize)
     {
-        return await _collectionDbContext.Collections
-            .Where(c => c.OwnerId == ownerId)
-            .OrderByDescending(c => c.CreatedAt)
+        var query = _collectionDbContext.Collections
+            .Where(c => c.OwnerId == ownerId);
+
+        if (cursor.HasValue)
+        {
+            query = query.Where(c => c.Id < cursor.Value);
+        }
+
+        return await query
+            .OrderByDescending(c => c.Id)
+            .Take(batchSize)
+            .Select(c => new CollectionPreviewDto
+            {
+                Id = c.Id,
+                Name = c.Name,
+                Visibility = c.Visibility,
+                CreatedAt = c.CreatedAt,
+                ItemsCount = c.Items.Count
+            })
             .ToListAsync();
     }
 
@@ -32,6 +51,25 @@ public class CollectionStore
     {
         return await _collectionDbContext.Collections
             .FirstOrDefaultAsync(x => x.Id == id);
+    }
+
+    public async Task<List<CollectionItem>> GetCollectionItemsBatchAsync(
+        int collectionId,
+        int? cursor,
+        int batchSize)
+    {
+        var query = _collectionDbContext.CollectionItems
+            .Where(x => x.CollectionId == collectionId);
+
+        if (cursor.HasValue)
+        {
+            query = query.Where(x => x.Id < cursor.Value);
+        }
+
+        return await query
+            .OrderByDescending(x => x.Id)
+            .Take(batchSize)
+            .ToListAsync();
     }
 
     public async Task<List<CollectionItem>> GetCollectionItemsByCollectionIdAsync(int collectionId)

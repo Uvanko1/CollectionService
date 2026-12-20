@@ -6,6 +6,6 @@ public class ResolvedCatalogObjectDto
     public string Title { get; set; } = string.Empty;
     public int CategoryId { get; set; }
     public string? ImageUrl { get; set; }
-    public CapabilityDto Capabilities { get; set; } = new CapabilityDto();
+    public CapabilityDto Capabilities { get; set; } = new();
     public RatingDto? RatingSummary { get; set; }
 }

@@ -38,12 +38,20 @@ builder.Services.Configure<CatalogServiceOptions>(
 );
 
 builder.Services.AddHttpClient<ICatalogServiceClient, CatalogServiceClient>();
-builder.Services.AddScoped<IUserServiceClient, UserServiceClient>();
-builder.Services.AddScoped<IUserAccessClient, UserAccessClient>();
+builder.Services.AddHttpClient<IUserServiceClient, UserServiceClient>();
+builder.Services.AddHttpClient<IUserAccessClient, UserAccessClient>();
 builder.Services.AddScoped<CollectionStore>();
 builder.Services.AddScoped<CollectionQueryService>();
 
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider
+        .GetRequiredService<CollectionDbContext>();
+
+    await dbContext.Database.MigrateAsync();
+}
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

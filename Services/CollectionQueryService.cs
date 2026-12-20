@@ -28,58 +28,82 @@ public class CollectionQueryService
         return await _collectionStore.CreateCollectionAsync(collection);
     }
 
-    public async Task<List<CollectionPreviewDto>> GetUserCollectionsAsync(Guid ownerId,
-        string? accessToken)
+    public async Task<GetUserCollectionsResponseDto> GetUserCollectionsAsync(
+        Guid ownerId,
+        string? accessToken,
+        int limit,
+        int? cursor)
     {
-        var collections = await _collectionStore.GetUserCollectionsAsync(ownerId);
+        const int batchSize = 100;
+
         var response = new List<CollectionPreviewDto>();
-        if (collections.Count == 0)
+        var scanCursor = cursor;
+
+        while (response.Count <= limit)
         {
-            return new List<CollectionPreviewDto>();
-        }
-        var chunks = collections.Chunk(100);
-        foreach (var chunk in chunks)
-        {
-            
+            var batch = await _collectionStore.GetUserCollectionsBatchAsync(
+                ownerId,
+                scanCursor,
+                batchSize
+            );
+
+            if (batch.Count == 0)
+            {
+                break;
+            }
+
             var request = new UserAccessCheckRequestDto
             {
                 AccessToken = accessToken,
-                Checks = chunk.Select(c => new UserAccessCheckItemDto
+                Checks = batch.Select(c => new UserAccessCheckItemDto
                 {
-                    OwnerId = c.OwnerId,
+                    OwnerId = ownerId,
                     Section = "collection",
                     Visibility = c.Visibility.ToString().ToLowerInvariant()
                 }).ToList()
             };
+
             var accessResponse = await _userAccessClient.CheckUserAccessAsync(request);
-            if (accessResponse.Items.Count != chunk.Length)
+
+            if (accessResponse.Items.Count != batch.Count)
             {
                 throw new InvalidOperationException(
                     "Количество результатов проверки доступа не совпадает с количеством запросов"
                 );
             }
-            var allowedCollectionIds = chunk
-                .Zip(accessResponse.Items)
-                .Where(pair => pair.Second.Allowed)
-                .Select(pair => pair.First.Id)
-                .ToHashSet();
-            response.AddRange(
-                chunk
-                    .Where(c => allowedCollectionIds.Contains(c.Id))
-                    .Select(c => new CollectionPreviewDto
-                    {
-                        Id = c.Id,
-                        Name = c.Name
-                    })
-            );
+
+            for (var i = 0; i < batch.Count; i++)
+            {
+                if (accessResponse.Items[i].Allowed)
+                {
+                    response.Add(batch[i]);
+                }
+            }
+
+            scanCursor = batch[^1].Id;
         }
-        return response;
+
+        var hasNextPage = response.Count > limit;
+
+        var items = response
+            .Take(limit)
+            .ToList();
+
+        return new GetUserCollectionsResponseDto
+        {
+            Items = items,
+            NextCursor = hasNextPage
+                ? items[^1].Id
+                : null
+        };
     }
 
     public async Task<CollectionDto> GetCollectionByIdAsync(
         int collectionId,
-        string? accessToken
-    )
+        string? accessToken,
+        int limit,
+        int? cursor,
+        string? q)
     {
         var collection = await _collectionStore.GetCollectionByIdAsync(collectionId);
 
@@ -113,75 +137,112 @@ public class CollectionQueryService
             );
         }
 
-        var accessResult = accessResponse.Items[0];
-
-        if (!accessResult.Allowed)
+        if (!accessResponse.Items[0].Allowed)
         {
             throw new UnauthorizedAccessException(
                 $"Доступ к коллекции с ID {collectionId} запрещен"
             );
         }
 
-        var collectionItems = await _collectionStore
-            .GetCollectionItemsByCollectionIdAsync(collectionId);
+        const int batchSize = 100;
 
-        if (collectionItems.Count == 0)
+        var searchQuery = q?.Trim();
+
+        var resultItems = new List<CollectionItemDto>();
+        var scanCursor = cursor;
+        var hasNextPage = false;
+
+        while (true)
         {
-            return new CollectionDto
+            var batch = await _collectionStore.GetCollectionItemsBatchAsync(
+                collectionId,
+                scanCursor,
+                batchSize
+            );
+
+            if (batch.Count == 0)
             {
-                Id = collection.Id,
-                Name = collection.Name,
-                Items = new List<ResolvedCatalogObjectDto>()
-            };
-        }
+                break;
+            }
 
-        var objectIds = collectionItems
-            .Select(i => i.ObjectId)
-            .ToList();
+            var objectIds = batch
+                .Select(item => item.ObjectId)
+                .Distinct()
+                .ToList();
 
-        var catalogRequest = new ResolveCatalogObjectsRequestDto
-        {
-            ObjectIds = objectIds
-        };
+            var catalogResponse = await _catalogServiceClient
+                .ResolveCatalogObjectsAsync(
+                    new ResolveCatalogObjectsRequestDto
+                    {
+                        ObjectIds = objectIds
+                    }
+                );
 
-        var catalogResponse = await _catalogServiceClient
-            .ResolveCatalogObjectsAsync(catalogRequest);
+            var catalogObjectsById = catalogResponse.Items
+                .ToDictionary(item => item.Id);
 
-        var catalogObjectsById = catalogResponse.Items
-            .ToDictionary(x => x.Id);
+            var ratingSummaries = await _collectionStore
+                .RatingSummariesAsync(objectIds);
 
-        var ratingSummaries = await _collectionStore
-            .RatingSummariesAsync(objectIds);
-        
-        var ratingsByObjectId = ratingSummaries
-            .ToDictionary(x => x.ObjectId);
+            var ratingsByObjectId = ratingSummaries
+                .ToDictionary(item => item.ObjectId);
 
-        return new CollectionDto
-        {
-            Id = collection.Id,
-            Name = collection.Name,
-            Items = collectionItems
-                .Where(i => catalogObjectsById.ContainsKey(i.ObjectId))
-                .Select(i =>
+            var interactions = await _collectionStore.GetObjectInteractionsAsync(
+                collection.OwnerId,
+                objectIds
+            );
+
+            var interactionsByObjectId = interactions
+                .ToDictionary(item => item.ObjectId);
+
+            foreach (var collectionItem in batch)
+            {
+                scanCursor = collectionItem.Id;
+
+                if (!catalogObjectsById.TryGetValue(
+                    collectionItem.ObjectId,
+                    out var catalogObject))
                 {
-                    var catalogObject = catalogObjectsById[i.ObjectId];
+                    continue;
+                }
 
-                    var ratingSummary = ratingsByObjectId.TryGetValue(
-                        i.ObjectId,
-                        out var rating
-                    )
-                        ? new RatingDto
-                        {
-                            Average = rating.Average,
-                            Count = rating.Count
-                        }
-                        : new RatingDto
-                        {
-                            Average = null,
-                            Count = 0
-                        };
+                if (!string.IsNullOrWhiteSpace(searchQuery) &&
+                    !catalogObject.Title.Contains(
+                        searchQuery,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
 
-                    return new ResolvedCatalogObjectDto
+                var ratingSummary = ratingsByObjectId.TryGetValue(
+                    collectionItem.ObjectId,
+                    out var summary)
+                    ? new RatingDto
+                    {
+                        Average = summary.Average,
+                        Count = summary.Count
+                    }
+                    : new RatingDto
+                    {
+                        Average = null,
+                        Count = 0
+                    };
+
+                interactionsByObjectId.TryGetValue(
+                    collectionItem.ObjectId,
+                    out var interaction
+                );
+
+                if (resultItems.Count == limit)
+                {
+                    hasNextPage = true;
+                    break;
+                }
+
+                resultItems.Add(new CollectionItemDto
+                {
+                    Id = collectionItem.Id,
+                    Object = new ResolvedCatalogObjectDto
                     {
                         Id = catalogObject.Id,
                         Title = catalogObject.Title,
@@ -189,9 +250,32 @@ public class CollectionQueryService
                         ImageUrl = catalogObject.ImageUrl,
                         Capabilities = catalogObject.Capabilities,
                         RatingSummary = ratingSummary
-                    };
-                })
-                .ToList()
+                    },
+                    Status = interaction?.Status,
+                    Rating = interaction?.Rating
+                });
+            }
+
+            if (hasNextPage || batch.Count < batchSize)
+            {
+                break;
+            }
+        }
+
+        return new CollectionDto
+        {
+            Id = collection.Id,
+            Name = collection.Name,
+            Description = collection.Description,
+            Visibility = collection.Visibility,
+            OwnerId = collection.OwnerId,
+            Items = new CollectionItemsResponseDto
+            {
+                Items = resultItems,
+                NextCursor = hasNextPage
+                    ? resultItems[^1].Id
+                    : null
+            }
         };
     }
 
@@ -288,9 +372,9 @@ public class CollectionQueryService
         var response = new CollectionItemDto
         {
             Id = result.Id,
-            ObjectId = result.ObjectId,
             Object = catalogObject,
-            ObjectStatus = "available"
+            Status = null,
+            Rating = null
         };
         return response;
     }
@@ -320,7 +404,14 @@ public class CollectionQueryService
         {
             Id = updatedCollection.Id,
             Name = updatedCollection.Name,
-            Items = new List<ResolvedCatalogObjectDto>()
+            Description = updatedCollection.Description,
+            Visibility = updatedCollection.Visibility,
+            OwnerId = updatedCollection.OwnerId,
+            Items = new CollectionItemsResponseDto
+            {
+                Items = new List<CollectionItemDto>(),
+                NextCursor = null
+            }
         };
     }
 

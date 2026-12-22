@@ -28,12 +28,45 @@ public class CollectionQueryService
         return await _collectionStore.CreateCollectionAsync(collection);
     }
 
+    
     public async Task<GetUserCollectionsResponseDto> GetUserCollectionsAsync(
         Guid ownerId,
         string? accessToken,
         int limit,
         int? cursor)
     {
+        var userCheckRequest = new UserAccessCheckRequestDto
+        {
+            AccessToken = accessToken,
+            Checks = new List<UserAccessCheckItemDto>
+            {
+                new UserAccessCheckItemDto
+                {
+                    OwnerId = ownerId,
+                    Section = "profile"
+                }
+            }
+        };
+
+        var userCheckResponse = await _userAccessClient
+            .CheckUserAccessAsync(userCheckRequest);
+
+        if (userCheckResponse.Items.Count != 1)
+        {
+            throw new InvalidOperationException(
+                "Количество результатов проверки доступа не совпадает с количеством запросов"
+            );
+        }
+
+        if (!userCheckResponse.Items[0].Exists)
+        {
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "USER_NOT_FOUND",
+                "Пользователь не найден"
+            );
+        }
+
         const int batchSize = 100;
 
         var response = new List<CollectionPreviewDto>();
@@ -98,6 +131,7 @@ public class CollectionQueryService
         };
     }
 
+
     public async Task<CollectionDto> GetCollectionByIdAsync(
         int collectionId,
         string? accessToken,
@@ -109,7 +143,9 @@ public class CollectionQueryService
 
         if (collection == null)
         {
-            throw new KeyNotFoundException(
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "COLLECTION_NOT_FOUND",
                 $"Коллекция с ID {collectionId} не найдена"
             );
         }
@@ -139,7 +175,9 @@ public class CollectionQueryService
 
         if (!accessResponse.Items[0].Allowed)
         {
-            throw new UnauthorizedAccessException(
+            throw new ApiException(
+                StatusCodes.Status403Forbidden,
+                "FORBIDDEN",
                 $"Доступ к коллекции с ID {collectionId} запрещен"
             );
         }
@@ -328,12 +366,18 @@ public class CollectionQueryService
         var collection = await _collectionStore.GetCollectionByIdAsync(collectionId);
         if (collection == null)
         {
-            throw new KeyNotFoundException($"Коллекция с ID {collectionId} не найдена");
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "COLLECTION_NOT_FOUND",
+                $"Коллекция с ID {collectionId} не найдена"
+            );
         }
         if (collection.OwnerId != ownerId)
         {
-            throw new UnauthorizedAccessException(
-                "Добавлять объекты может только владелец коллекции"
+            throw new ApiException(
+                StatusCodes.Status403Forbidden,
+                "FORBIDDEN",
+                "Операция доступна только владельцу коллекции"
             );
         }
         var itemExists = await _collectionStore.CollectionItemExistsAsync(
@@ -343,7 +387,9 @@ public class CollectionQueryService
 
         if (itemExists)
         {
-            throw new InvalidOperationException(
+            throw new ApiException(
+                StatusCodes.Status409Conflict,
+                "ALREADY_ADDED",
                 "Этот объект уже добавлен в коллекцию"
             );
         }
@@ -361,14 +407,13 @@ public class CollectionQueryService
         var catalogObject = catalogResponse.Items.FirstOrDefault();
         if (catalogObject == null)
         {
-            throw new KeyNotFoundException(
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "OBJECT_NOT_FOUND",
                 $"Объект с ID {collectionItemDto.ObjectId} не найден в каталоге"
             );
         }
         var result = await _collectionStore.CreateCollectionItemAsync(collectionItem);
-        Console.WriteLine($"Saved item ID: {result.Id}");
-        Console.WriteLine($"Saved Collection ID: {result.CollectionId}");
-        Console.WriteLine($"Saved Object ID: {result.ObjectId}");
         var response = new CollectionItemDto
         {
             Id = result.Id,
@@ -388,12 +433,18 @@ public class CollectionQueryService
         var collection = await _collectionStore.GetCollectionByIdAsync(collectionId);
         if (collection == null)
         {
-            throw new KeyNotFoundException($"Коллекция с ID {collectionId} не найдена");
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "COLLECTION_NOT_FOUND",
+                $"Коллекция с ID {collectionId} не найдена"
+            );
         }
         if (collection.OwnerId != ownerId)
         {
-            throw new UnauthorizedAccessException(
-                "Обновлять коллекцию может только владелец"
+            throw new ApiException(
+                StatusCodes.Status403Forbidden,
+                "FORBIDDEN",
+                "Операция доступна только владельцу коллекции"
             );
         }
         collection.Name = updateDto.Name?.Trim() ?? collection.Name;
@@ -421,15 +472,19 @@ public class CollectionQueryService
 
         if (collection == null)
         {
-            throw new KeyNotFoundException(
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "COLLECTION_NOT_FOUND",
                 $"Коллекция с ID {collectionId} не найдена"
             );
         }
 
         if (collection.OwnerId != ownerId)
         {
-            throw new UnauthorizedAccessException(
-                "Удалять коллекцию может только владелец"
+            throw new ApiException(
+                StatusCodes.Status403Forbidden,
+                "FORBIDDEN",
+                "Операция доступна только владельцу коллекции"
             );
         }
 
@@ -469,15 +524,19 @@ public class CollectionQueryService
 
         if (collection == null)
         {
-            throw new KeyNotFoundException(
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "COLLECTION_NOT_FOUND",
                 $"Коллекция с ID {collectionId} не найдена"
             );
         }
 
         if (collection.OwnerId != ownerId)
         {
-            throw new UnauthorizedAccessException(
-                "Удалять объекты из коллекции может только владелец"
+            throw new ApiException(
+                StatusCodes.Status403Forbidden,
+                "FORBIDDEN",
+                "Операция доступна только владельцу коллекции"
             );
         }
 
@@ -488,7 +547,9 @@ public class CollectionQueryService
 
         if (collectionItem == null)
         {
-            throw new KeyNotFoundException(
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "COLLECTION_ITEM_NOT_FOUND",
                 $"Элемент с ID {itemId} не найден в коллекции"
             );
         }
@@ -539,7 +600,9 @@ public class CollectionQueryService
 
         if (!hasObject)
         {
-            throw new InvalidOperationException(
+            throw new ApiException(
+                StatusCodes.Status409Conflict,
+                "OBJECT_NOT_IN_COLLECTION",
                 "Объект должен находиться хотя бы в одной вашей коллекции"
             );
         }
@@ -555,14 +618,18 @@ public class CollectionQueryService
 
         if (catalogObject == null)
         {
-            throw new KeyNotFoundException(
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "OBJECT_NOT_FOUND",
                 $"Объект с ID {objectId} не найден в каталоге"
             );
         }
 
         if (!catalogObject.Capabilities.SupportsStatus)
         {
-            throw new InvalidOperationException(
+            throw new ApiException(
+                StatusCodes.Status400BadRequest,
+                "STATUS_NOT_SUPPORTED",
                 "Для категории этого объекта статусы не поддерживаются"
             );
         }
@@ -572,7 +639,9 @@ public class CollectionQueryService
 
         if (!isAllowed)
         {
-            throw new InvalidOperationException(
+            throw new ApiException(
+                StatusCodes.Status400BadRequest,
+                "INVALID_OBJECT_STATUS",
                 $"Статус '{status}' недопустим для этого объекта"
             );
         }
@@ -593,7 +662,9 @@ public class CollectionQueryService
 
         if (!hasObject)
         {
-            throw new InvalidOperationException(
+            throw new ApiException(
+                StatusCodes.Status409Conflict,
+                "OBJECT_NOT_IN_COLLECTION",
                 "Объект должен находиться хотя бы в одной вашей коллекции"
             );
         }
@@ -608,8 +679,9 @@ public class CollectionQueryService
     {
         if (rating < 0 || rating > 10)
         {
-            throw new ArgumentOutOfRangeException(
-                nameof(rating),
+            throw new ApiException(
+                StatusCodes.Status400BadRequest,
+                "INVALID_RATING",
                 "Оценка должна быть от 0 до 10"
             );
         }
@@ -625,7 +697,9 @@ public class CollectionQueryService
 
         if (catalogObject == null)
         {
-            throw new KeyNotFoundException(
+            throw new ApiException(
+                StatusCodes.Status404NotFound,
+                "OBJECT_NOT_FOUND",
                 $"Объект с ID {objectId} не найден в каталоге"
             );
         }

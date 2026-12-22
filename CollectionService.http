@@ -64,7 +64,7 @@ GET http://localhost:5112/users/11111111-1111-1111-1111-111111111111/collections
 
 
 ### Получить личный статус и оценку
-GET http://localhost:5112/users/me/objects/12
+GET http://localhost:5112/users/me/objects/42
 Authorization: Bearer owner-token
 
 ### Установить статус

@@ -1,6 +1,4 @@
-
 namespace CollectionService.Services;
-
 
 public class ExceptionHandlingMiddleware
 {
@@ -23,12 +21,32 @@ public class ExceptionHandlingMiddleware
             {
                 throw;
             }
-            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+
+            int statusCode;
+            string errorCode;
+            string message;
+
+            if (ex is ApiException apiException)
+            {
+                statusCode = apiException.StatusCode;
+                errorCode = apiException.ErrorCode;
+                message = apiException.Message;
+            }
+            else
+            {
+                statusCode = StatusCodes.Status500InternalServerError;
+                errorCode = "INTERNAL_SERVER_ERROR";
+                message = "Внутренняя ошибка сервиса";
+            }
+
+            context.Response.StatusCode = statusCode;
+
             var errorResponse = ErrorResponseFactory.Create(
-                "INTERNAL_SERVER_ERROR",
-                ex.Message,
+                errorCode,
+                message,
                 context.TraceIdentifier
             );
+
             await context.Response.WriteAsJsonAsync(errorResponse);
         }
     }

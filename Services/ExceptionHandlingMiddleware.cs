@@ -25,12 +25,14 @@ public class ExceptionHandlingMiddleware
             int statusCode;
             string errorCode;
             string message;
+            Dictionary<string, string>? fields = null;
 
             if (ex is ApiException apiException)
             {
                 statusCode = apiException.StatusCode;
                 errorCode = apiException.ErrorCode;
                 message = apiException.Message;
+                fields = apiException.Fields;
             }
             else
             {
@@ -44,7 +46,8 @@ public class ExceptionHandlingMiddleware
             var errorResponse = ErrorResponseFactory.Create(
                 errorCode,
                 message,
-                context.TraceIdentifier
+                context.TraceIdentifier,
+                fields
             );
 
             await context.Response.WriteAsJsonAsync(errorResponse);

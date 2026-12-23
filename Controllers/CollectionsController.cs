@@ -96,7 +96,11 @@ public class CollectionsController : ControllerBase
                 ErrorResponseFactory.Create(
                     "INVALID_LIMIT",
                     "Параметр limit должен быть от 1 до 100",
-                    HttpContext.TraceIdentifier
+                    HttpContext.TraceIdentifier,
+                    new Dictionary<string, string>
+                    {
+                        ["limit"] = "Параметр limit должен быть от 1 до 100"
+                    }
                 )
             );
         }
@@ -126,7 +130,11 @@ public class CollectionsController : ControllerBase
                 ErrorResponseFactory.Create(
                     "INVALID_LIMIT",
                     "Параметр limit должен быть от 1 до 100",
-                    HttpContext.TraceIdentifier
+                    HttpContext.TraceIdentifier,
+                    new Dictionary<string, string>
+                    {
+                        ["limit"] = "Параметр limit должен быть от 1 до 100"
+                    }
                 )
             );
         }

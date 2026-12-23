@@ -1,5 +1,6 @@
 using CollectionService.Configuration;
 using CollectionService.Data;
+using Microsoft.AspNetCore.Mvc;
 using CollectionService.Services;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,6 +37,33 @@ builder.Services.Configure<InternalServiceOptions>(
 builder.Services.Configure<CatalogServiceOptions>(
     builder.Configuration.GetSection("CatalogService")
 );
+builder.Services.Configure<ApiBehaviorOptions>(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var fields = context.ModelState
+            .Where(x => x.Value?.Errors.Count > 0)
+            .ToDictionary(
+                x => x.Key,
+                x =>
+                {
+                    var message = x.Value!.Errors.First().ErrorMessage;
+                    return string.IsNullOrWhiteSpace(message)
+                        ? "Некорректное значение"
+                        : message;
+                }
+            );
+
+        var response = ErrorResponseFactory.Create(
+            "VALIDATION_ERROR",
+            "Ошибка валидации входных данных",
+            context.HttpContext.TraceIdentifier,
+            fields
+        );
+
+        return new BadRequestObjectResult(response);
+    };
+});
 
 builder.Services.AddHttpClient<ICatalogServiceClient, CatalogServiceClient>();
 builder.Services.AddHttpClient<IUserServiceClient, UserServiceClient>();

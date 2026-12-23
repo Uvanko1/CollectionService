@@ -7,7 +7,8 @@ public class ErrorResponseFactory
     public static ErrorResponseDto Create(
         string code,
         string message,
-        string requestId
+        string requestId,
+        Dictionary<string, string>? fields = null
     )
     {
         return new ErrorResponseDto
@@ -15,7 +16,8 @@ public class ErrorResponseFactory
             error = new ErrorDto
             {
                 code = code,
-                message = message
+                message = message,
+                fields = fields
             },
             request_id = requestId
         };

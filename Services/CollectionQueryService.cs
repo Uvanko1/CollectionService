@@ -642,7 +642,11 @@ public class CollectionQueryService
             throw new ApiException(
                 StatusCodes.Status400BadRequest,
                 "INVALID_OBJECT_STATUS",
-                $"Статус '{status}' недопустим для этого объекта"
+                $"Статус '{status}' недопустим для этого объекта",
+                new Dictionary<string, string>
+                {
+                    ["status"] = $"Статус '{status}' недопустим для этого объекта"
+                }
             );
         }
 
@@ -682,7 +686,11 @@ public class CollectionQueryService
             throw new ApiException(
                 StatusCodes.Status400BadRequest,
                 "INVALID_RATING",
-                "Оценка должна быть от 0 до 10"
+                "Оценка должна быть от 0 до 10",
+                new Dictionary<string, string>
+                {
+                    ["rating"] = "Оценка должна быть от 0 до 10"
+                }
             );
         }
 
